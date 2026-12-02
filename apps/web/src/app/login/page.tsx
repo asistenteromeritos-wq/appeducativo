@@ -1,7 +1,7 @@
 
 'use client';
 
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 
@@ -13,24 +13,74 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  async function handleLogin(e: React.FormEvent<HTMLFormElement>) {
+  async function handleLogin(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+
     setError('');
     setLoading(true);
 
-    const { error } = await supabase.auth.signInWithPassword({
-      email,
-      password,
-    });
+    try {
+      // 1. Verificar las credenciales
+      const { data, error: loginError } =
+        await supabase.auth.signInWithPassword({
+          email,
+          password,
+        });
 
-    setLoading(false);
+      if (loginError || !data.user) {
+        setError('Correo o contraseña incorrectos.');
+        return;
+      }
 
-    if (error) {
-      setError('Correo o contraseña incorrectos.');
-      return;
+      // 2. Comprobar si es superadministrador
+      const { data: isPlatformAdmin, error: platformError } =
+        await supabase.rpc('is_platform_admin');
+
+      if (platformError) {
+        setError('No se pudo verificar tu tipo de cuenta.');
+        await supabase.auth.signOut();
+        return;
+      }
+
+      if (isPlatformAdmin) {
+        router.replace('/dashboard');
+        return;
+      }
+
+      // 3. Comprobar si es administrador institucional
+      const { data: membership, error: membershipError } =
+        await supabase
+          .from('memberships')
+          .select('id')
+          .eq('user_id', data.user.id)
+          .eq('role', 'administration')
+          .eq('status', 'active')
+          .limit(1)
+          .maybeSingle();
+
+      if (membershipError) {
+        setError('No se pudo verificar tu acceso institucional.');
+        await supabase.auth.signOut();
+        return;
+      }
+
+      if (membership) {
+        router.replace('/institucion');
+        return;
+      }
+
+      // 4. Los demás usuarios utilizan la aplicación móvil
+      await supabase.auth.signOut();
+
+      setError(
+        'Tu cuenta no tiene acceso al panel web. Utiliza la aplicación móvil.'
+      );
+
+    } catch {
+      setError('Ocurrió un error inesperado. Inténtalo nuevamente.');
+    } finally {
+      setLoading(false);
     }
-
-    router.push('/dashboard');
   }
 
   return (
@@ -43,6 +93,7 @@ export default function LoginPage() {
 
         <form onSubmit={handleLogin}>
           <label htmlFor="email">Correo electrónico</label>
+
           <input
             id="email"
             type="email"
@@ -53,6 +104,7 @@ export default function LoginPage() {
           />
 
           <label htmlFor="password">Contraseña</label>
+
           <input
             id="password"
             type="password"
@@ -62,10 +114,12 @@ export default function LoginPage() {
             required
           />
 
-          {error && <p className="login-error">{error}</p>}
+          {error && (
+            <p className="login-error">{error}</p>
+          )}
 
           <button type="submit" disabled={loading}>
-            {loading ? 'Ingresando...' : 'Iniciar sesión'}
+            {loading ? 'Verificando acceso...' : 'Iniciar sesión'}
           </button>
         </form>
 

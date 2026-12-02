@@ -13,6 +13,7 @@ type Membership = {
   created_at: string;
   full_name: string;
   phone: string;
+  email: string;
   institution_name: string;
 };
 
@@ -124,6 +125,45 @@ export default function UsersModule() {
       if (membershipResult.error) throw membershipResult.error;
       if (profileResult.error) throw profileResult.error;
       if (institutionResult.error) throw institutionResult.error;
+      // Obtener el token de la sesión actual.
+const { data: sessionData } = await supabase.auth.getSession();
+const token = sessionData.session?.access_token;
+
+  if (!token) {
+    throw new Error('Tu sesión ha expirado. Inicia sesión nuevamente.');
+  }
+
+  // Obtener los identificadores únicos de los usuarios.
+  const userIds = [
+    ...new Set((membershipResult.data ?? []).map((item) => item.user_id)),
+  ];
+
+  // Consultar los correos en Supabase Auth mediante el servidor.
+  const emailMap = new Map<string, string>();
+
+  for (let i = 0; i < userIds.length; i += 100) {
+    const batch = userIds.slice(i, i + 100);
+
+    const response = await fetch(
+      `/api/admin/users?user_ids=${encodeURIComponent(batch.join(','))}`,
+      {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      }
+    );
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(result.error || 'No se pudieron consultar los correos.');
+    }
+
+    for (const item of result.users ?? []) {
+      emailMap.set(item.user_id, item.email);
+    }
+  }
 
       const profiles = profileResult.data ?? [];
       const institutionRows = institutionResult.data ?? [];
@@ -147,6 +187,7 @@ export default function UsersModule() {
             ...membership,
             full_name: profile?.full_name || 'Usuario sin nombre',
             phone: profile?.phone || '',
+            email: emailMap.get(membership.user_id) || '',
             institution_name:
               institutionMap.get(membership.institution_id) ||
               'Institución no encontrada',
@@ -563,9 +604,8 @@ export default function UsersModule() {
 
                         <div>
                           <strong>{user.full_name}</strong>
-                          <small>
-                            {user.phone || user.user_id}
-                          </small>
+                          <small>{user.email || 'Correo no disponible'}</small>
+                          <small>{user.phone || user.user_id}</small>
                         </div>
                       </div>
                     </td>
