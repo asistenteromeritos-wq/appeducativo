@@ -38,6 +38,20 @@ export default function UsersModule() {
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [showEditForm, setShowEditForm] = useState(false);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editingUser, setEditingUser] = useState<Membership | null>(null);
+
+  const [editForm, setEditForm] = useState({
+    full_name: '',
+    email: '',
+    phone: '',
+    password: '',
+    institution_id: '',
+    role: 'teacher' as Membership['role'],
+    status: 'active' as Membership['status'],
+    transfer_reason: '',
+  });
 
   const [newUser, setNewUser] = useState({
     full_name: '',
@@ -313,6 +327,109 @@ const token = sessionData.session?.access_token;
       setUpdatingId(null);
     }
   };
+  const openEditForm = (user: Membership) => {
+  setEditingUser(user);
+
+  setEditForm({
+    full_name: user.full_name,
+    email: user.email,
+    phone: user.phone,
+    password: '',
+    institution_id: user.institution_id,
+    role: user.role,
+    status: user.status,
+    transfer_reason: '',
+  });
+
+  setError('');
+  setMessage('');
+  setShowEditForm(true);
+};
+
+const saveUserChanges = async (
+  event: React.FormEvent<HTMLFormElement>
+) => {
+  event.preventDefault();
+
+  if (!editingUser) return;
+
+  const isTransfer =
+    editForm.institution_id !== editingUser.institution_id;
+
+  const transferReason = editForm.transfer_reason.trim();
+
+  if (isTransfer && transferReason.length < 10) {
+    setError('El motivo del traslado debe tener al menos 10 caracteres.');
+    return;
+  }
+
+  if (isTransfer && editForm.password.trim()) {
+    setError('No puedes cambiar la contraseña durante un traslado.');
+    return;
+  }
+
+  setSavingEdit(true);
+  setError('');
+  setMessage('');
+
+  try {
+    const { data: sessionData } = await supabase.auth.getSession();
+    const token = sessionData.session?.access_token;
+
+    if (!token) {
+      throw new Error('Tu sesión ha expirado. Inicia sesión nuevamente.');
+    }
+
+    const response = await fetch('/api/admin/users', {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        membership_id: editingUser.id,
+        user_id: editingUser.user_id,
+        full_name: editForm.full_name.trim(),
+        email: editForm.email.trim(),
+        phone: editForm.phone.trim(),
+        password: editForm.password.trim(),
+        institution_id: editForm.institution_id,
+        role: editForm.role,
+        status: editForm.status,
+        transfer_reason: transferReason,
+      }),
+    });
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(
+        result.error || 'No se pudieron guardar los cambios.'
+      );
+    }
+
+    setMessage(
+      isTransfer
+        ? 'Usuario trasladado correctamente. El traslado debe quedar registrado en el historial.'
+        : 'Datos del usuario actualizados correctamente.'
+    );
+
+    setShowEditForm(false);
+    setEditingUser(null);
+
+    await loadUsers();
+  } catch (err) {
+    console.error('Error editando usuario:', err);
+
+    setError(
+      err instanceof Error
+        ? err.message
+        : 'No se pudieron guardar los cambios.'
+    );
+  } finally {
+    setSavingEdit(false);
+  }
+};
 
   const roleLabel = (role: Membership['role']) => {
     const labels = {
@@ -340,6 +457,9 @@ const token = sessionData.session?.access_token;
       month: 'short',
       year: 'numeric',
     });
+  const isInstitutionTransfer =
+    editingUser !== null &&
+    editForm.institution_id !== editingUser.institution_id;
 
   return (
     <section className="users-module">
@@ -485,6 +605,190 @@ const token = sessionData.session?.access_token;
       </div>
     </div>
   )}
+  
+  {showEditForm && editingUser && (
+  <div className="users-modal-overlay">
+    <div className="users-modal">
+      <div className="users-modal-header">
+        <div>
+          <h2>Editar usuario</h2>
+          <p>Actualiza sus datos y su membresía institucional.</p>
+        </div>
+
+        <button
+          type="button"
+          className="users-modal-close"
+          onClick={() => {
+            setShowEditForm(false);
+            setEditingUser(null);
+          }}
+          disabled={savingEdit}
+        >
+          ×
+        </button>
+      </div>
+
+      <form onSubmit={saveUserChanges}>
+        <label>Nombres y apellidos *</label>
+        <input
+          required
+          value={editForm.full_name}
+          onChange={(e) =>
+            setEditForm({ ...editForm, full_name: e.target.value })
+          }
+          placeholder="Nombre completo"
+        />
+
+        <label>Correo electrónico *</label>
+        <input
+          required
+          type="email"
+          value={editForm.email}
+          onChange={(e) =>
+            setEditForm({ ...editForm, email: e.target.value })
+          }
+          placeholder="usuario@correo.com"
+        />
+
+        <label>Teléfono</label>
+        <input
+          type="tel"
+          value={editForm.phone}
+          onChange={(e) =>
+            setEditForm({ ...editForm, phone: e.target.value })
+          }
+          placeholder="Número de teléfono"
+        />
+
+        <label>Nueva contraseña (opcional)</label>
+        <input
+          type="password"
+          minLength={8}
+          disabled={isInstitutionTransfer}
+          value={editForm.password}
+          onChange={(e) =>
+            setEditForm({ ...editForm, password: e.target.value })
+          }
+          placeholder={
+            isInstitutionTransfer
+              ? 'No disponible durante un traslado'
+              : 'Dejar vacío para conservar la actual'
+          }
+        />
+
+        <label>Institución *</label>
+        <select
+          required
+          value={editForm.institution_id}
+          onChange={(e) =>
+            setEditForm({
+              ...editForm,
+              institution_id: e.target.value,
+              transfer_reason: '',
+              password: '',
+            })
+          }
+        >
+          <option value="">Seleccionar institución</option>
+
+          {institutions.map((institution) => (
+            <option key={institution.id} value={institution.id}>
+              {institution.name}
+            </option>
+          ))}
+        </select>
+
+        {isInstitutionTransfer && (
+          <div className="users-transfer-warning">
+            <strong>Traslado institucional</strong>
+            <p>
+              Estás cambiando al usuario de institución. Esta operación
+              será registrada en el historial y requiere autorización
+              de un superadministrador.
+            </p>
+
+            <label>Motivo del traslado *</label>
+            <textarea
+              required
+              minLength={10}
+              maxLength={1000}
+              rows={4}
+              value={editForm.transfer_reason}
+              onChange={(e) =>
+                setEditForm({
+                  ...editForm,
+                  transfer_reason: e.target.value,
+                })
+              }
+              placeholder="Explica por qué se realiza este traslado..."
+            />
+            <small>
+              Mínimo 10 caracteres. Máximo 1000.
+            </small>
+          </div>
+        )}
+
+        <label>Rol del usuario *</label>
+        <select
+          required
+          value={editForm.role}
+          onChange={(e) =>
+            setEditForm({
+              ...editForm,
+              role: e.target.value as Membership['role'],
+            })
+          }
+        >
+          <option value="administration">Administración</option>
+          <option value="teacher">Docente</option>
+          <option value="guardian">Apoderado</option>
+        </select>
+
+        <label>Estado de la membresía *</label>
+        <select
+          required
+          value={editForm.status}
+          onChange={(e) =>
+            setEditForm({
+              ...editForm,
+              status: e.target.value as Membership['status'],
+            })
+          }
+        >
+          <option value="active">Activo</option>
+          <option value="invited">Invitado</option>
+          <option value="suspended">Suspendido</option>
+        </select>
+
+        <div className="users-modal-actions">
+          <button
+            type="button"
+            className="users-cancel-button"
+            onClick={() => {
+              setShowEditForm(false);
+              setEditingUser(null);
+            }}
+            disabled={savingEdit}
+          >
+            Cancelar
+          </button>
+
+          <button
+            type="submit"
+            className="users-create-button"
+            disabled={savingEdit}
+          >
+            {savingEdit
+              ? 'Guardando...'
+              : isInstitutionTransfer
+                ? 'Confirmar traslado'
+                : 'Guardar cambios'}
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+)}
 
       <div className="users-stats">
         <article className="users-stat-card">
@@ -627,27 +931,37 @@ const token = sessionData.session?.access_token;
                     <td>{formatDate(user.created_at)}</td>
 
                     <td>
-                      {user.status === 'invited' ? (
-                        <span className="users-no-action">
-                          Pendiente
-                        </span>
-                      ) : (
+                      <div className="users-row-actions">
                         <button
-                          className={
-                            user.status === 'active'
-                              ? 'users-action suspend'
-                              : 'users-action activate'
-                          }
-                          onClick={() => changeStatus(user)}
-                          disabled={updatingId === user.id}
+                          type="button"
+                          className="users-action"
+                          onClick={() => openEditForm(user)}
+                          disabled={updatingId === user.id || savingEdit}
                         >
-                          {updatingId === user.id
-                            ? 'Procesando...'
-                            : user.status === 'active'
-                              ? 'Suspender'
-                              : 'Activar'}
+                          Editar
                         </button>
-                      )}
+
+                        {user.status === 'invited' ? (
+                          <span className="users-no-action">Pendiente</span>
+                        ) : (
+                          <button
+                            type="button"
+                            className={
+                              user.status === 'active'
+                                ? 'users-action suspend'
+                                : 'users-action activate'
+                            }
+                            onClick={() => changeStatus(user)}
+                            disabled={updatingId === user.id}
+                          >
+                            {updatingId === user.id
+                              ? 'Procesando...'
+                              : user.status === 'active'
+                                ? 'Suspender'
+                                : 'Activar'}
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}

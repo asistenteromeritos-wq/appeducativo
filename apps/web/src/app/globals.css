@@ -3135,3 +3135,32 @@ textarea {
     width: 100%;
   }
 }
+.users-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.users-transfer-warning {
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid #e3b65d;
+  border-radius: 8px;
+  background: #fff8e8;
+}
+
+.users-transfer-warning p {
+  margin: 6px 0 12px;
+  font-size: 13px;
+}
+
+.users-transfer-warning textarea {
+  width: 100%;
+  resize: vertical;
+  margin-top: 8px;
+}
+
+.users-transfer-warning small {
+  display: block;
+  margin-top: 5px;
+}
