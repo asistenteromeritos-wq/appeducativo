@@ -4,6 +4,7 @@
 import { useState } from 'react';
 import StudentsModule from './students-module';
 import GuardiansModule from './guardians-module';
+import TeachersModule from './teachers-module';
 
 type ModuleKey =
   | 'inicio'
@@ -881,6 +882,9 @@ if (module === 'estudiantes') {
   }
 if (module === 'apoderados') {
   return <GuardiansModule />;
+}
+if (module === 'docentes') {
+  return <TeachersModule />;
 }
 
   const info = moduleInfo[module];
