@@ -1,0 +1,190 @@
+[1mdiff --git a/apps/desktop/src/modules/institucion/page.tsx b/apps/desktop/src/modules/institucion/page.tsx[m
+[1mindex f13f8df..3f814c2 100644[m
+[1m--- a/apps/desktop/src/modules/institucion/page.tsx[m
+[1m+++ b/apps/desktop/src/modules/institucion/page.tsx[m
+[36m@@ -5,6 +5,9 @@[m [mimport { useState } from 'react';[m
+ import StudentsModule from './students-module';[m
+ import GuardiansModule from './guardians-module';[m
+ import TeachersModule from './teachers-module';[m
+[32m+[m[32mimport { supabase } from '../../supabase';[m
+[32m+[m[32mimport { useEffect } from 'react';[m
+[32m+[m
+ [m
+ type ModuleKey =[m
+   | 'inicio'[m
+[36m@@ -803,11 +806,120 @@[m [mexport default function InstitutionPage() {[m
+   );[m
+ }[m
+ [m
+[32m+[m
+ function DashboardHome({[m
+   onNavigate,[m
+ }: {[m
+   onNavigate: (module: ModuleKey) => void;[m
+ }) {[m
+[32m+[m[32m  const [stats, setStats] = useState({[m
+[32m+[m[32m    students: 0,[m
+[32m+[m[32m    guardians: 0,[m
+[32m+[m[32m    teachers: 0,[m
+[32m+[m[32m    grades: 0,[m
+[32m+[m[32m    sections: 0,[m
+[32m+[m[32m  });[m
+[32m+[m
+[32m+[m[32m  const [loading, setLoading] = useState(true);[m
+[32m+[m[32m  const [error, setError] = useState('');[m
+[32m+[m
+[32m+[m[32m  useEffect(() => {[m
+[32m+[m[32m    async function loadStats() {[m
+[32m+[m[32m      try {[m
+[32m+[m[32m        setLoading(true);[m
+[32m+[m[32m        setError('');[m
+[32m+[m
+[32m+[m[32m        const { data: userData, error: userError } =[m
+[32m+[m[32m          await supabase.auth.getUser();[m
+[32m+[m
+[32m+[m[32m        if (userError) throw userError;[m
+[32m+[m[32m        if (!userData.user) throw new Error('No hay una sesión activa.');[m
+[32m+[m
+[32m+[m[32m        const { data: memberships, error: membershipError } = await supabase[m
+[32m+[m[32m          .from('memberships')[m
+[32m+[m[32m          .select('institution_id')[m
+[32m+[m[32m          .eq('user_id', userData.user.id)[m
+[32m+[m[32m          .eq('role', 'administration')[m
+[32m+[m[32m          .eq('status', 'active');[m
+[32m+[m
+[32m+[m[32m        if (membershipError) throw membershipError;[m
+[32m+[m
+[32m+[m[32m        const institutionId = memberships?.[0]?.institution_id;[m
+[32m+[m
+[32m+[m[32m        if (!institutionId) {[m
+[32m+[m[32m          throw new Error('No se encontró una institución vinculada.');[m
+[32m+[m[32m        }[m
+[32m+[m
+[32m+[m[32m        const [[m
+[32m+[m[32m          studentsResult,[m
+[32m+[m[32m          guardiansResult,[m
+[32m+[m[32m          teachersResult,[m
+[32m+[m[32m          gradesResult,[m
+[32m+[m[32m          sectionsResult,[m
+[32m+[m[32m        ] = await Promise.all([[m
+[32m+[m[32m          supabase[m
+[32m+[m[32m            .from('students')[m
+[32m+[m[32m            .select('id', { count: 'exact', head: true })[m
+[32m+[m[32m            .eq('institution_id', institutionId),[m
+[32m+[m
+[32m+[m[32m          supabase[m
+[32m+[m[32m            .from('student_guardians')[m
+[32m+[m[32m            .select('guardian_user_id')[m
+[32m+[m[32m            .eq('institution_id', institutionId),[m
+[32m+[m
+[32m+[m[32m          supabase[m
+[32m+[m[32m            .from('teachers')[m
+[32m+[m[32m            .select('id', { count: 'exact', head: true })[m
+[32m+[m[32m            .eq('institution_id', institutionId),[m
+[32m+[m
+[32m+[m[32m          supabase[m
+[32m+[m[32m            .from('grade_levels')[m
+[32m+[m[32m            .select('id', { count: 'exact', head: true })[m
+[32m+[m[32m            .eq('institution_id', institutionId),[m
+[32m+[m
+[32m+[m[32m          supabase[m
+[32m+[m[32m            .from('sections')[m
+[32m+[m[32m            .select('id', { count: 'exact', head: true })[m
+[32m+[m[32m            .eq('institution_id', institutionId),[m
+[32m+[m[32m        ]);[m
+[32m+[m
+[32m+[m[32m        if (studentsResult.error) throw studentsResult.error;[m
+[32m+[m[32m        if (guardiansResult.error) throw guardiansResult.error;[m
+[32m+[m[32m        if (teachersResult.error) throw teachersResult.error;[m
+[32m+[m[32m        if (gradesResult.error) throw gradesResult.error;[m
+[32m+[m[32m        if (sectionsResult.error) throw sectionsResult.error;[m
+[32m+[m
+[32m+[m[32m        const uniqueGuardians = new Set([m
+[32m+[m[32m          (guardiansResult.data ?? [])[m
+[32m+[m[32m            .map((item) => item.guardian_user_id)[m
+[32m+[m[32m            .filter(Boolean)[m
+[32m+[m[32m        );[m
+[32m+[m[32m        console.log('RESULTADOS DEL DASHBOARD:', {[m
+[32m+[m[32m          estudiantes: studentsResult.count,[m
+[32m+[m[32m          apoderados: uniqueGuardians.size,[m
+[32m+[m[32m          docentes: teachersResult.count,[m
+[32m+[m[32m          grados: gradesResult.count,[m
+[32m+[m[32m          secciones: sectionsResult.count,[m
+[32m+[m[32m        });[m
+[32m+[m
+[32m+[m[32m        setStats({[m
+[32m+[m[32m          students: studentsResult.count ?? 0,[m
+[32m+[m[32m          guardians: uniqueGuardians.size,[m
+[32m+[m[32m          teachers: teachersResult.count ?? 0,[m
+[32m+[m[32m          grades: gradesResult.count ?? 0,[m
+[32m+[m[32m          sections: sectionsResult.count ?? 0,[m
+[32m+[m[32m        });[m
+[32m+[m[32m      } catch (err) {[m
+[32m+[m[32m        console.error('Error al cargar estadísticas:', err);[m
+[32m+[m[32m        setError('No se pudieron cargar los indicadores.');[m
+[32m+[m[32m      } finally {[m
+[32m+[m[32m        setLoading(false);[m
+[32m+[m[32m      }[m
+[32m+[m[32m    }[m
+[32m+[m
+[32m+[m[32m    loadStats();[m
+[32m+[m[32m  }, []);[m
+[32m+[m
+   return ([m
+     <>[m
+       <div className="welcome">[m
+[36m@@ -818,20 +930,40 @@[m [mfunction DashboardHome({[m
+         <div className="date-label">Resumen general de la institución</div>[m
+       </div>[m
+ [m
+[32m+[m[32m      {error && <p className="panel-description">{error}</p>}[m
+[32m+[m
+       <div className="stats-grid">[m
+         {[[m
+[31m-          { label: 'Estudiantes registrados', icon: '♙' },[m
+[31m-          { label: 'Apoderados vinculados', icon: '♧' },[m
+[31m-          { label: 'Docentes registrados', icon: '♜' },[m
+[31m-          { label: 'Grados y secciones', icon: '▦' },[m
+[32m+[m[32m          {[m
+[32m+[m[32m            label: 'Estudiantes registrados',[m
+[32m+[m[32m            icon: '♙',[m
+[32m+[m[32m            value: stats.students,[m
+[32m+[m[32m          },[m
+[32m+[m[32m          {[m
+[32m+[m[32m            label: 'Apoderados vinculados',[m
+[32m+[m[32m            icon: '♧',[m
+[32m+[m[32m            value: stats.guardians,[m
+[32m+[m[32m          },[m
+[32m+[m[32m          {[m
+[32m+[m[32m            label: 'Docentes registrados',[m
+[32m+[m[32m            icon: '♜',[m
+[32m+[m[32m            value: stats.teachers,[m
+[32m+[m[32m          },[m
+[32m+[m[32m          {[m
+[32m+[m[32m            label: 'Grados y secciones',[m
+[32m+[m[32m            icon: '▦',[m
+[32m+[m[32m            value: `${stats.grades} grados / ${stats.sections} secciones`,[m
+[32m+[m[32m          },[m
+         ].map((stat) => ([m
+           <div className="stat-card" key={stat.label}>[m
+             <div className="stat-top">[m
+               <span className="stat-icon">{stat.icon}</span>[m
+             </div>[m
+             <p>{stat.label}</p>[m
+[31m-            <h3>—</h3>[m
+[31m-            <div className="stat-note">Pendiente de conexión con la base de datos</div>[m
+[32m+[m[32m            <h3>{loading ? '...' : stat.value}</h3>[m
+[32m+[m[32m            <div className="stat-note">[m
+[32m+[m[32m              {loading ? 'Cargando información...' : 'Datos de la institución'}[m
+[32m+[m[32m            </div>[m
+           </div>[m
+         ))}[m
+       </div>[m
+[36m@@ -876,6 +1008,7 @@[m [mfunction DashboardHome({[m
+   );[m
+ }[m
+ [m
+[32m+[m
+ function ModulePage({ module }: { module: Exclude<ModuleKey, 'inicio'> }) {[m
+ if (module === 'estudiantes') {[m
+     return <StudentsModule />;[m
