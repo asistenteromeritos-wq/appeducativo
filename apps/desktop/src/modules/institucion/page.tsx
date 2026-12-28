@@ -5,6 +5,9 @@ import { useState } from 'react';
 import StudentsModule from './students-module';
 import GuardiansModule from './guardians-module';
 import TeachersModule from './teachers-module';
+import { supabase } from '../../supabase';
+import { useEffect } from 'react';
+
 
 type ModuleKey =
   | 'inicio'
@@ -803,11 +806,120 @@ export default function InstitutionPage() {
   );
 }
 
+
 function DashboardHome({
   onNavigate,
 }: {
   onNavigate: (module: ModuleKey) => void;
 }) {
+  const [stats, setStats] = useState({
+    students: 0,
+    guardians: 0,
+    teachers: 0,
+    grades: 0,
+    sections: 0,
+  });
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    async function loadStats() {
+      try {
+        setLoading(true);
+        setError('');
+
+        const { data: userData, error: userError } =
+          await supabase.auth.getUser();
+
+        if (userError) throw userError;
+        if (!userData.user) throw new Error('No hay una sesión activa.');
+
+        const { data: memberships, error: membershipError } = await supabase
+          .from('memberships')
+          .select('institution_id')
+          .eq('user_id', userData.user.id)
+          .eq('role', 'administration')
+          .eq('status', 'active');
+
+        if (membershipError) throw membershipError;
+
+        const institutionId = memberships?.[0]?.institution_id;
+
+        if (!institutionId) {
+          throw new Error('No se encontró una institución vinculada.');
+        }
+
+        const [
+          studentsResult,
+          guardiansResult,
+          teachersResult,
+          gradesResult,
+          sectionsResult,
+        ] = await Promise.all([
+          supabase
+            .from('students')
+            .select('id', { count: 'exact', head: true })
+            .eq('institution_id', institutionId),
+
+          supabase
+            .from('student_guardians')
+            .select('guardian_user_id')
+            .eq('institution_id', institutionId),
+
+          supabase
+            .from('teachers')
+            .select('id', { count: 'exact', head: true })
+            .eq('institution_id', institutionId),
+
+          supabase
+            .from('grade_levels')
+            .select('id', { count: 'exact', head: true })
+            .eq('institution_id', institutionId),
+
+          supabase
+            .from('sections')
+            .select('id', { count: 'exact', head: true })
+            .eq('institution_id', institutionId),
+        ]);
+
+        if (studentsResult.error) throw studentsResult.error;
+        if (guardiansResult.error) throw guardiansResult.error;
+        if (teachersResult.error) throw teachersResult.error;
+        if (gradesResult.error) throw gradesResult.error;
+        if (sectionsResult.error) throw sectionsResult.error;
+
+        const uniqueGuardians = new Set(
+          (guardiansResult.data ?? [])
+            .map((item) => item.guardian_user_id)
+            .filter(Boolean)
+        );
+        console.log('RESULTADOS DEL DASHBOARD:', {
+          estudiantes: studentsResult.count,
+          apoderados: uniqueGuardians.size,
+          docentes: teachersResult.count,
+          grados: gradesResult.count,
+          secciones: sectionsResult.count,
+        });
+
+        setStats({
+          students: studentsResult.count ?? 0,
+          guardians: uniqueGuardians.size,
+          teachers: teachersResult.count ?? 0,
+          grades: gradesResult.count ?? 0,
+          sections: sectionsResult.count ?? 0,
+        });
+      } catch (err) {
+        console.error('Error al cargar estadísticas:', err);
+        setError('No se pudieron cargar los indicadores.');
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    loadStats();
+  }, []);
+
   return (
     <>
       <div className="welcome">
@@ -818,20 +930,40 @@ function DashboardHome({
         <div className="date-label">Resumen general de la institución</div>
       </div>
 
+      {error && <p className="panel-description">{error}</p>}
+
       <div className="stats-grid">
         {[
-          { label: 'Estudiantes registrados', icon: '♙' },
-          { label: 'Apoderados vinculados', icon: '♧' },
-          { label: 'Docentes registrados', icon: '♜' },
-          { label: 'Grados y secciones', icon: '▦' },
+          {
+            label: 'Estudiantes registrados',
+            icon: '♙',
+            value: stats.students,
+          },
+          {
+            label: 'Apoderados vinculados',
+            icon: '♧',
+            value: stats.guardians,
+          },
+          {
+            label: 'Docentes registrados',
+            icon: '♜',
+            value: stats.teachers,
+          },
+          {
+            label: 'Grados y secciones',
+            icon: '▦',
+            value: `${stats.grades} grados / ${stats.sections} secciones`,
+          },
         ].map((stat) => (
           <div className="stat-card" key={stat.label}>
             <div className="stat-top">
               <span className="stat-icon">{stat.icon}</span>
             </div>
             <p>{stat.label}</p>
-            <h3>—</h3>
-            <div className="stat-note">Pendiente de conexión con la base de datos</div>
+            <h3>{loading ? '...' : stat.value}</h3>
+            <div className="stat-note">
+              {loading ? 'Cargando información...' : 'Datos de la institución'}
+            </div>
           </div>
         ))}
       </div>
@@ -875,6 +1007,7 @@ function DashboardHome({
     </>
   );
 }
+
 
 function ModulePage({ module }: { module: Exclude<ModuleKey, 'inicio'> }) {
 if (module === 'estudiantes') {
